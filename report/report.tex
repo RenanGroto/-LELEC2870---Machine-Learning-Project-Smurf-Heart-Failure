@@ -1,0 +1,455 @@
+% LELEC2870 - Machine Learning Project: final report (max. 6 pages)
+% Compile with pdfLaTeX (e.g. on Overleaf): upload report.tex and the figures/ folder.
+\documentclass[11pt,a4paper,twocolumn]{article}
+
+\usepackage[a4paper,margin=1.9cm,columnsep=0.8cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[default]{opensans}      % same look as the Part 1 report (fallback: remove this line)
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage[font=small,labelsep=colon,skip=4pt]{caption}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+
+\linespread{1.05}
+\setlist{itemsep=0.35ex,topsep=0.6ex,leftmargin=1.2em}
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{2.2ex}{1.0ex}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\subsection}{0pt}{1.6ex}{0.6ex}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.9ex}
+\renewcommand{\arraystretch}{1.2}
+\setlength{\textfloatsep}{12pt plus 2pt minus 2pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}   % left-aligned, column-wide text column
+
+\newcommand{\rw}{RW-RMSE}
+
+\begin{document}
+
+\twocolumn[{% braces needed: the [..] of \\[0.4ex] would otherwise close \twocolumn[ early
+\begin{center}
+{\Large\bfseries LELEC2870 Machine Learning -- Project Report}\\[0.5ex]
+{\large\bfseries Predicting Heart-Failure Risk in the Smurf Society\\ from Clinical Data and Heart Scans}\\[0.8ex]
+Academic Year 2026--2027 \quad$|$\quad Renan Groto \& Lays Zandomingos
+\end{center}
+\vspace{0.4ex}\hrule\vspace{2ex}
+}]
+
+% =====================================================================
+\section{Introduction}
+
+The task is to predict each Smurf's 10-year risk of heart failure, $y\in[0,1]$, from 13
+clinical variables and, in Part~3, a 48$\times$48 heart scan. At most six of the tabular
+variables may be used. Errors are scored by the risk-weighted RMSE,
+\[
+\text{\rw}=\sqrt{\frac{\sum_i w_i(y_i-\hat y_i)^2}{\sum_i w_i}},\qquad w_i=1+\frac{y_i}{0.1},
+\]
+so a Smurf at 40\% risk counts five times as much as a healthy one. Under-estimating a sick
+Smurf is therefore the most expensive mistake a model can make.
+
+We have 1\,000 labeled Smurfs for training, 500 for testing and 500 unlabeled ones to
+predict. The risk is right-skewed: the median is 6\%, but 30\% of the Smurfs are above the
+10\% threshold where Doctor Smurf starts to worry, and a few reach 49\%.
+
+Three principles guided every choice in this project:
+\begin{enumerate}
+\item \textbf{Train for the metric.} The weights depend only on the \emph{true} risk, so they
+  are known at training time. Every model is trained with them, not only evaluated with them.
+\item \textbf{One protocol, one test.} All design choices (features, models,
+  hyperparameters) are made by the same 5-fold cross-validation (CV) on the training set. The
+  test set is used to confirm a choice, never to make one.
+\item \textbf{Prefer the simplest option the evidence supports.} When two options differ by
+  less than the noise of the CV, we keep the simpler or more interpretable one.
+\end{enumerate}
+The final model (Part~3) combines six clinical variables with one feature extracted from the
+scan. Its \textbf{estimated generalization error is \rw{} = 0.0457} (Section~\ref{sec:conclusion}).
+
+% =====================================================================
+\section{Part 1: Linear Baseline}
+
+\textbf{Exploration.} There are no missing values, and the test and unlabeled sets contain no
+category unseen in training. Blood pressure is by far the most correlated variable with risk
+(r = 0.69), followed by cholesterol, weight and donut consumption. Some predictors are
+correlated with each other (blood pressure and cholesterol, r = 0.49), so a good subset
+should avoid redundant variables rather than simply take the six strongest ones.
+
+\textbf{Preprocessing.} The scan file name is not a clinical variable and is dropped. The
+three consumption variables (very low to very high) are ordered, so they are mapped to
+0,\dots,4: one coefficient then captures a monotone effect. \texttt{profession} has no order
+and is one-hot encoded, which still counts as one feature. Numerical variables are
+standardized so that coefficients are comparable. Every transformation is fitted inside the
+training folds only, so that no statistic of the validation Smurfs leaks into training.
+
+\textbf{Feature selection.} We compared the three families of TP3: filters (correlation,
+mutual information, mRMR), wrappers (forward and backward search scored by the CV \rw{} of a
+linear model) and an embedded method (Lasso). They disagree, which is informative in itself:
+\begin{itemize}
+\item Only \texttt{blood\_pressure} is chosen by all of them.
+\item The wrappers and Lasso, the methods that optimize a predictive criterion, agree on
+  \texttt{weight}, \texttt{age}, \texttt{sarsaparilla} and \texttt{hemoglobin}.
+\item Hemoglobin is weakly related to risk on its own (r = $-$0.16), but almost uncorrelated
+  with every other candidate. It brings information that no other variable carries, which is
+  why the wrappers keep it.
+\item For the sixth slot, \texttt{height} and \texttt{cholesterol} were within the CV noise.
+  We kept \texttt{cholesterol}, the better-established clinical risk factor.
+\end{itemize}
+
+\textbf{Model.} Ordinary least squares (OLS) treats a healthy and a high-risk Smurf alike.
+Weighted least squares (WLS) with the metric's weights, $\hat\beta=(X^\top WX)^{-1}X^\top Wy$,
+optimizes exactly what is evaluated. It lowers the CV \rw{} by 4\% while slightly
+\emph{raising} the unweighted RMSE (Table~\ref{tab:p1}). It trades accuracy on healthy
+Smurfs for accuracy on sick ones, as intended. Ridge and Lasso brought nothing: with six
+standardized inputs and 1\,000 samples, the coefficients are already stable. Predictions are
+clipped to [0, 1], since a risk cannot be negative.
+
+\begin{table}[h]
+\centering\small
+\caption{Part 1, linear models on the six selected features (CV on the training set, test on
+the test set).}
+\label{tab:p1}
+\begin{tabularx}{\columnwidth}{@{}Yccc@{}}
+\toprule
+Model & CV \rw & CV RMSE & Test \rw\\
+\midrule
+Training mean & 0.110 & 0.082 & 0.110\\
+OLS & 0.063 & \textbf{0.051} & --\\
+\textbf{WLS (selected)} & \textbf{0.060} & 0.054 & \textbf{0.066}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Limits.} A linear model can only express monotone, additive effects. Part~2 tests
+whether the risk has thresholds, curvature or interactions that a straight line cannot
+capture.
+
+% =====================================================================
+\section{Part 2: Nonlinear Models}
+
+\subsection*{Preprocessing and training adapted to each model family}
+The candidates fall into two groups, and they need different preprocessing.
+\begin{itemize}
+\item \emph{Distance-based} models (k-NN, SVR, MLP) compare Smurfs through Euclidean
+  distances, so a variable in large units dominates them. They need standardized inputs:
+  scaling improved the SVR by 38\% and k-NN by 6\%.
+\item \emph{Split-based} models (decision tree, random forest, gradient boosting) only compare
+  a variable with a threshold, so they are unit-invariant, and scaling changed nothing.
+\end{itemize}
+We therefore kept the Part~1 encodings, but standardize only for the first group.
+
+All models are trained with the metric's weights. Models that accept sample weights receive
+them directly. k-NN does not, so each Smurf is replicated in proportion to its weight, which
+is equivalent for a squared-error objective. Weighting improved every family, by 1 to 9\%.
+
+Nonlinear models also differ in how they extrapolate: trees and k-NN stay flat beyond the
+training range, while SVR and MLP keep moving in an unconstrained direction. We checked that
+this does not matter here: only 9 of the 500 test Smurfs lie outside the training range, and
+never by much.
+
+\subsection*{A protocol that measures its own noise}
+Nonlinear models have many hyperparameters, so the risk of choosing on noise is high. We fixed
+a single 5-fold split (800 training and 200 validation Smurfs per fold) and reused it for every
+comparison, so that all comparisons are \emph{paired}. Re-drawing the folds 12 times moved the
+score of one fixed model by up to 0.003, so smaller differences are not interpretable. The
+paired difference between two models, on the other hand, was very stable: boosting beat a
+single tree in 12 partitions out of 12. This noise level drove two choices: small tuning
+grids, and tie-breaking by simplicity.
+
+\subsection*{Feature selection for nonlinear models}
+The Part~1 subset was chosen by a \emph{linear} criterion, and gradient boosting did worse with
+it than the linear model itself. Selection therefore had to be redone with the nonlinear model
+in the loop (Table~\ref{tab:p2fs}).
+
+\begin{table}[h]
+\centering\small
+\caption{Part 2, six-feature subsets scored by the CV \rw{} of gradient boosting.}
+\label{tab:p2fs}
+\begin{tabularx}{\columnwidth}{@{}Yc@{}}
+\toprule
+Selection method & CV \rw\\
+\midrule
+Filter: correlation with risk & 0.068\\
+Filter: mutual information & 0.064\\
+Part 1 subset (linear criterion) & 0.062\\
+Wrapper: forward search & 0.058\\
+Embedded: permutation importance & 0.055\\
+Wrapper: backward search & 0.055\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{itemize}
+\item \textbf{Filters fail} because they judge each variable alone. Permutation importance,
+  measured on validation folds, and wrappers, which score the real model, see each variable in
+  the context of the others.
+\item \textbf{Potassium enters.} Its correlation with risk is almost zero (r = $-$0.03), yet
+  mutual information and permutation importance rank it third. Its effect is U-shaped
+  (Figure~\ref{fig:pdp}), so a straight line through it is flat.
+\item \textbf{Final subset.} The two best methods share five variables. To be cautious, we
+  fixed only the four that every method ranked highest (\texttt{blood\_pressure},
+  \texttt{hemoglobin}, \texttt{potassium}, \texttt{weight}) and searched all remaining pairs
+  exhaustively. \texttt{height} turned out to be essential: it is in the six best pairs. For
+  its partner, \texttt{sarsaparilla} and \texttt{age} were within the noise, and we kept
+  \texttt{age}, a standard risk factor.
+\end{itemize}
+Compared with Part~1, \texttt{potassium} and \texttt{height} replace \texttt{cholesterol} and
+\texttt{sarsaparilla}. The nonlinear model can use information that is invisible to a linear
+one (potassium), and it can combine \texttt{height} with \texttt{weight}.
+
+\subsection*{Models, tuning and choice}
+We compared six families covering the main nonlinear ideas of the course: a non-parametric
+method (k-NN), a single tree, two tree ensembles (random forest, gradient boosting), a kernel
+method (SVR) and a neural network (MLP). Each was tuned on a small grid with the fixed folds
+(Table~\ref{tab:p2}).
+\begin{itemize}
+\item \textbf{The single tree and k-NN} lag behind. A tree is a piecewise-constant function
+  with high variance. k-NN gives the same importance to every variable in its distance,
+  including the weaker ones.
+\item \textbf{The MLP} reaches a competitive score but varies the most from fold to fold,
+  which makes it the least reliable choice with 1\,000 samples.
+\item \textbf{SVR, random forest and gradient boosting} reach the same CV level with very
+  different mechanisms. Their errors are therefore partly independent, and averaging their
+  predictions gives a clearly better CV score than any of them. We selected this
+  \textbf{blend}.
+\end{itemize}
+The test set confirms the ranking. The gap between CV and test is similar for all models
+(+0.004 to +0.006). This points to a slightly harder test set, which has more high-risk
+Smurfs, rather than to overfitting.
+
+\begin{table}[h]
+\centering\small
+\caption{Part 2, tuned models on the final six features (\rw).}
+\label{tab:p2}
+\begin{tabularx}{\columnwidth}{@{}Ycc@{}}
+\toprule
+Model & CV & Test\\
+\midrule
+Decision tree & 0.061 & 0.068\\
+k-NN & 0.058 & 0.068\\
+MLP & 0.054 & 0.057\\
+Gradient boosting & 0.053 & 0.058\\
+Random forest & 0.053 & 0.061\\
+SVR (RBF kernel) & 0.053 & 0.057\\
+\textbf{Blend SVR + GB + RF} & \textbf{0.051} & \textbf{0.057}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth]{figures/p2_pdp.png}
+\caption{Partial dependence of the predicted risk on each of the six features (gradient
+boosting).}
+\label{fig:pdp}
+\end{figure}
+
+\textbf{What the nonlinear model learned} (Figure~\ref{fig:pdp}).
+\begin{itemize}
+\item Risk is flat below about 115\,mmHg of blood pressure and rises steeply above it: a
+  threshold, not a slope.
+\item Potassium is U-shaped, with the lowest risk around 4.0--4.5\,mmol/L. Both deficit and
+  excess are dangerous.
+\item Weight matters mostly above about 105\,g, while height lowers the risk. Together, this
+  suggests a body-mass-index-like effect.
+\end{itemize}
+These shapes explain the 14\% gain over Part~1 on the test set: a straight line cannot
+represent any of them.
+
+% =====================================================================
+\section{Part 3: Integration of Image Data}
+
+\subsection*{Feature extractor}
+We kept the CNN of TP5: two 3$\times$3 convolutions with 8 channels and max-pooling, a dense
+layer \texttt{fc1} with 8 outputs (the extracted features), then the risk output, for 9\,897
+parameters in total. We did not use a larger or pretrained network. With 1\,000 small
+grayscale images, more capacity mainly means more overfitting, and staying with the course's
+network keeps every step explainable. Three training changes were needed:
+\begin{itemize}
+\item \textbf{Weighted loss.} The loss is the metric's weighted squared error, as in Parts 1
+  and 2.
+\item \textbf{Early stopping.} Training stops on a random 20\% hold-out, so we do not choose
+  the number of epochs by hand. The hold-out loss flattens after a few epochs while the
+  training loss keeps falling, the classic sign of memorization.
+\item \textbf{Seed averaging.} The same network trained with three different random seeds
+  scored between 0.081 and 0.087, a spread larger than most hyperparameter effects. Averaging
+  three seeds is both better and stable, so every image score below is an average of three
+  networks.
+\end{itemize}
+On its own, the scan is a weak predictor: CV and test \rw{} are both about 0.081, against
+0.053 for the tabular data. High-risk scans are brighter, especially in the left-heart region,
+but part of this difference mirrors body size and blood pressure, which the tabular data
+already contains. The useful question is therefore not ``does the scan predict risk?'' but
+``does it add something the six variables do not have?''.
+
+\subsection*{Combining images and tables without leakage}
+TP5 suggests training the CNN and feeding its \texttt{fc1} features to another model. Done
+naively, this \textbf{leaks the labels}. The CNN has already fitted the risk of the training
+Smurfs, so on those Smurfs its features look far more predictive than they will on new ones,
+and the downstream model learns to over-trust them. We therefore use \emph{cross-fitting}, as
+in stacking~[4,5]:
+\begin{enumerate}
+\item The training Smurfs are split into folds. One CNN is trained per fold on the other
+  folds, and a Smurf's image feature is computed only by the network that did not see it.
+\item New Smurfs (validation, test, unlabeled) receive the average of all networks.
+\end{enumerate}
+The \texttt{fc1} features of two separately trained networks are not aligned: feature 3 of one
+network means nothing in the other. The cross-fitted feature is therefore the CNN's
+\textbf{predicted score}, which is in units of risk whatever network produced it. To evaluate
+this honestly, the cross-fitting is nested inside the outer CV, so that no network ever sees a
+validation Smurf.
+
+\textbf{Which target?} A CNN trained on the risk spends its capacity re-learning what
+\texttt{weight} or \texttt{blood\_pressure} already say. A CNN trained on the \textbf{residual}
+of the Part~2 tabular model, $y-\hat y_{\text{tab}}$, is pushed towards what the six variables
+\emph{cannot} explain, which is exactly what the combined model needs. Its loss keeps the
+weights of the true risk, since the final error is still judged on $y$.
+
+\begin{table}[h]
+\centering\small
+\caption{Part 3, ways of adding the scan to the six tabular variables (\rw{} of the Part~2
+blend, unless stated).}
+\label{tab:p3}
+\begin{tabularx}{\columnwidth}{@{}Ycc@{}}
+\toprule
+Image feature(s) & CV & Test\\
+\midrule
+None (Part 2) & 0.051 & 0.057\\
+TP5 \texttt{fc1} features, one CNN (leaky) & 0.047 & 0.060\\
+TP5 \texttt{fc1} features, CNN refit per fold & 0.054 & --\\
+Principal components of the pixels (TP6) & 0.052 & 0.058\\
+Cross-fitted score, target = risk & 0.047 & 0.053\\
+Cross-fitted score, target = residual & 0.043 & 0.049\\
+\textbf{\quad and re-tuned SVR (final)} & \textbf{0.040} & \textbf{0.046}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Results} (Table~\ref{tab:p3}).
+\begin{itemize}
+\item \textbf{The leakage is real and measurable.} The naive TP5 recipe has a good CV score
+  but is \emph{worse than no image} on the test set: its gap between CV and test is about three
+  times the usual one. If the CNN is refit inside each fold, so that validation is honest, it
+  is already worse than no image in CV. The cross-fitted variants keep the normal gap.
+\item \textbf{Learned features are needed.} Principal components of the raw pixels mostly
+  capture position and contrast, and do not help.
+\item \textbf{The residual target doubles the gain} of the risk target. Adding both scores
+  brings nothing more.
+\item \textbf{Adapting the model.} Re-running the Part~2 grids on the seven inputs only
+  changed the SVR. Its kernel became wider ($\gamma$ from 0.1 to 0.03), i.e.\ a smoother
+  function, closer to the additive structure ``tabular prediction plus image correction''.
+  The re-tuned SVR then beats the blend, and simplicity favours one model over three.
+\end{itemize}
+
+\begin{figure*}[t]
+\centering
+\begin{minipage}[c]{0.63\textwidth}\centering
+\includegraphics[width=\linewidth]{figures/p3_scatter.png}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.33\textwidth}\centering
+\includegraphics[width=\linewidth]{figures/p3_occlusion.png}
+\end{minipage}
+\caption{Left: test-set predictions without (Part 2) and with the image feature (Part 3).
+Right: occlusion sensitivity~[6], i.e.\ the drop in predicted risk when a 6$\times$6 patch of
+the scan is masked, averaged over the 20\% highest-risk training Smurfs.}
+\label{fig:p3}
+\end{figure*}
+
+\subsection*{What does the scan add?}
+Two explanations are possible. (a) The scan could be a proxy for tabular variables we had to
+leave out because of the six-feature limit, such as cholesterol. Or (b) it could carry
+genuinely new information. The evidence favours (b):
+\begin{itemize}
+\item All 13 tabular variables together explain only 8\% of the variance of the residual
+  score.
+\item Giving the models all 13 variables (forbidden, used only as a test) improves the CV by
+  at most 0.003, whereas six variables plus the scan improve it by 0.010.
+\item The occlusion map (Figure~\ref{fig:p3}, right) shows that the network relies on the
+  left-heart region, not on the body outline. This is consistent with a morphological marker
+  such as heart size or wall thickness.
+\end{itemize}
+Figure~\ref{fig:p3} (left) shows \emph{how} the scan helps. Tabular predictions are compressed
+towards the mean: healthy Smurfs are over-estimated and sick ones under-estimated. The image
+feature spreads them back towards the diagonal, and every risk group improves. For Smurfs at
+20\% risk or more, the average under-estimation drops from 6.1 to 4.5 percentage points. This
+is the most costly error for Doctor Smurf, and it remains the main weakness of the model.
+
+% =====================================================================
+\section{Part 4: Understanding Heart Failure in Smurf Society}
+
+{\color{red}\textbf{[Placeholder: to be written after the Part 4 analysis.]}}
+
+Leads collected in Parts 1 to 3, to be tested in Part 4:
+\begin{itemize}
+\item Blood pressure acts through a threshold (about 115\,mmHg), not a slope.
+\item Potassium is risky in both directions (U-shaped effect).
+\item Body mass (weight relative to height) and age increase risk, while sarsaparilla and
+  hemoglobin appear protective.
+\item Heart morphology on the scan carries risk information beyond all clinical variables.
+  The image residual score is most correlated with smurfberry liquor and blood pressure: do
+  these leave a mark on the heart?
+\end{itemize}
+
+% =====================================================================
+\section{Conclusion}\label{sec:conclusion}
+
+\begin{table}[h]
+\centering\small
+\caption{Selected model of each part (\rw).}
+\label{tab:summary}
+\begin{tabularx}{\columnwidth}{@{}lYcc@{}}
+\toprule
+Part & Model & CV & Test\\
+\midrule
+1 & WLS, 6 features & 0.060 & 0.066\\
+2 & Blend SVR + GB + RF, 6 features & 0.051 & 0.057\\
+3 & SVR, 6 features + scan score & 0.040 & \textbf{0.046}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Each part improved on the previous one for an identifiable reason:
+\begin{itemize}
+\item Part 1: training on the metric's weights instead of plain least squares.
+\item Part 2: capturing thresholds, a U-shaped effect and a body-mass interaction that a line
+  cannot represent.
+\item Part 3: adding heart morphology that no clinical variable contains.
+\end{itemize}
+
+\textbf{Final predictions.} The Part~3 pipeline was retrained on all 1\,500 labeled Smurfs,
+with the CNNs cross-fitted over the 1\,500 scans, and applied to the unlabeled set. Its
+\textbf{estimated generalization error is \rw{} = 0.0457}: the error on the 500 test Smurfs
+of the same pipeline trained on the 1\,000 training Smurfs only. With 50\% more training
+data, the error on the unlabeled set should not be larger.
+
+\textbf{Lessons.} Three ideas mattered more than any particular model. Aligning training with
+the evaluation criterion pays off in every part. Measuring the noise of the CV before
+comparing models prevents chasing differences that are not real. And learned features must
+be integrated with care: without cross-fitting, the image features made the model worse.
+
+\textbf{Limitations and next steps.}
+\begin{itemize}
+\item With 500 test Smurfs, the estimate above is uncertain by a few thousandths.
+\item The CNN is noisy, and only seed averaging makes it usable. Data augmentation looked
+  promising in a single run but was not confirmed with several seeds.
+\item The high-risk tail is still under-estimated. A next step would be to tune the CNN
+  directly on the residual target, which we did not do for cost reasons.
+\end{itemize}
+
+\vspace{1ex}
+{\small
+\textbf{References.}
+[1] LELEC2870 practical sessions TP1--TP6 (UCLouvain, 2026).
+[2] Pedregosa et al., \emph{Scikit-learn: Machine Learning in Python}, JMLR 12, 2011.
+[3] Paszke et al., \emph{PyTorch: An Imperative Style, High-Performance Deep Learning Library}, NeurIPS 2019.
+[4] Wolpert, \emph{Stacked Generalization}, Neural Networks 5(2), 1992.
+[5] Chernozhukov et al., \emph{Double/Debiased Machine Learning for Treatment and Structural Parameters}, Econometrics Journal 21(1), 2018.
+[6] Zeiler \& Fergus, \emph{Visualizing and Understanding Convolutional Networks}, ECCV 2014.
+\par}
+
+\end{document}
