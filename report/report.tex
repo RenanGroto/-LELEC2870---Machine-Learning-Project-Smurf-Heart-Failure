@@ -16,15 +16,15 @@
 \usepackage{titlesec}
 \usepackage[hidelinks]{hyperref}
 
-\linespread{1.05}
-\setlist{itemsep=0.35ex,topsep=0.6ex,leftmargin=1.2em}
+\linespread{1.0}
+\setlist{itemsep=0.2ex,topsep=0.4ex,leftmargin=1.1em}
 \titleformat{\section}{\large\bfseries}{\thesection.}{0.5em}{}
-\titlespacing*{\section}{0pt}{2.2ex}{1.0ex}
+\titlespacing*{\section}{0pt}{1.6ex}{0.7ex}
 \titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
-\titlespacing*{\subsection}{0pt}{1.6ex}{0.6ex}
+\titlespacing*{\subsection}{0pt}{1.2ex}{0.5ex}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{0.9ex}
-\renewcommand{\arraystretch}{1.2}
+\setlength{\parskip}{0.6ex}
+\renewcommand{\arraystretch}{1.1}
 \setlength{\textfloatsep}{12pt plus 2pt minus 2pt}
 \setlength{\intextsep}{10pt plus 2pt minus 2pt}
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}   % left-aligned, column-wide text column
@@ -118,7 +118,7 @@ the test set).}
 \toprule
 Model & CV \rw & CV RMSE & Test \rw\\
 \midrule
-Training mean & 0.110 & 0.082 & 0.110\\
+Training mean & 0.103 & 0.077 & 0.110\\
 OLS & 0.063 & \textbf{0.051} & --\\
 \textbf{WLS (selected)} & \textbf{0.060} & 0.054 & \textbf{0.066}\\
 \bottomrule
@@ -348,10 +348,10 @@ Cross-fitted score, target = residual & 0.043 & 0.049\\
 
 \begin{figure*}[t]
 \centering
-\begin{minipage}[c]{0.63\textwidth}\centering
+\begin{minipage}[c]{0.535\textwidth}\centering
 \includegraphics[width=\linewidth]{figures/p3_scatter.png}
 \end{minipage}\hfill
-\begin{minipage}[c]{0.33\textwidth}\centering
+\begin{minipage}[c]{0.445\textwidth}\centering
 \includegraphics[width=\linewidth]{figures/p3_occlusion.png}
 \end{minipage}
 \caption{Left: test-set predictions without (Part 2) and with the image feature (Part 3).
@@ -382,18 +382,79 @@ is the most costly error for Doctor Smurf, and it remains the main weakness of t
 % =====================================================================
 \section{Part 4: Understanding Heart Failure in Smurf Society}
 
-{\color{red}\textbf{[Placeholder: to be written after the Part 4 analysis.]}}
+Each hypothesis below comes from Parts 1 to 3 and is checked with one graph on the
+\textbf{1\,500 labeled Smurfs}: here we describe the data instead of evaluating a model, so
+there is no reason to hold the test set out. These are associations, not proofs of causes.
+When two factors are linked, we compare Smurfs \emph{within} the same group of the other
+factor, to see whether an effect is direct or passes through that variable.
 
-Leads collected in Parts 1 to 3, to be tested in Part 4:
+\textbf{Three factors act through a threshold, one accumulates.} Up to 105\,mmHg the risk is
+flat and low (4.5\%); above 115\,mmHg it climbs fast and 57 to 92\% of those Smurfs exceed the
+10\% threshold. Body mass behaves the same way: the first four fifths are barely affected,
+while the top 20\% reach a mean risk of 17\%, three times the others. Hemoglobin is a
+threshold too, in the other direction: normal and high values are equivalent, but anaemic
+Smurfs ($<$\,12\,g/dL) sit at 10.5\% and the 21 severe cases ($<$\,10\,g/dL) at 22\%. Only
+\texttt{age} rises steadily, from 6\% before 80 years to 12\% after 160. For Doctor Smurf
+these are cut-offs to screen on, not slopes.
+
+\textbf{Potassium is dangerous in both directions.} The risk is lowest between 3.7 and
+4.6\,mmol/L and roughly doubles at both ends (15\% below 3.4, 13\% above 5.2). This is exactly
+why its correlation with risk is almost zero: the two sides cancel out. It should be read as
+``inside the normal range or outside it''.
+
+\textbf{Habits act mostly through the body.} All three consumption variables are related to
+risk, but comparing Smurfs inside the same weight or blood-pressure group separates them:
 \begin{itemize}
-\item Blood pressure acts through a threshold (about 115\,mmHg), not a slope.
-\item Potassium is risky in both directions (U-shaped effect).
-\item Body mass (weight relative to height) and age increase risk, while sarsaparilla and
-  hemoglobin appear protective.
-\item Heart morphology on the scan carries risk information beyond all clinical variables.
-  The image residual score is most correlated with smurfberry liquor and blood pressure: do
-  these leave a mark on the heart?
+\item \textbf{Donuts act through body mass} (r = 0.63 with \texttt{weight}). Among light
+  Smurfs donuts barely matter; among heavy ones the risk rises steeply with them.
+\item \textbf{Liquor acts through blood pressure} (r = 0.24). Inside each blood-pressure group
+  the lines are almost flat: \emph{liquor $\rightarrow$ hypertension $\rightarrow$ heart failure}.
+\item \textbf{Sarsaparilla protects directly.} Its users are slightly lighter, but the risk
+  still falls with sarsaparilla \emph{within} every weight group.
 \end{itemize}
+
+\textbf{The heart itself carries risk.} Replacing the CNN by a marker anyone can compute, the
+mean brightness of the left-heart region, reproduces the Part 3 finding: within every
+blood-pressure group a brighter left heart means a higher risk (13.9\% against 19.2\% above
+115\,mmHg), and the marker is almost unrelated to every clinical variable.
+
+\textbf{Who is most at risk?} A depth-3 tree, read rather than used to predict, splits on
+blood pressure first, as every part of this project did. The most at-risk profile is
+\textbf{hypertension combined with high body mass}: mean risk 27\%, and 98\% of them above the
+threshold. Below the blood-pressure line two smaller groups stand out, anaemic Smurfs and
+Smurfs with abnormal potassium (about 11\% each), while the remaining two thirds sit at 4.8\%.
+Counting how many of six factors each Smurf carries gives a screening rule that needs no model
+(Table~\ref{tab:p4}).
+
+\begin{table}[h]
+\centering\small
+\caption{Part 4, mean risk by the number of risk factors carried, using the cut-offs read off
+the graphs (hypertension, high body mass, abnormal potassium, anaemia, age over 140, high
+donut consumption).}
+\label{tab:p4}
+\begin{tabularx}{\columnwidth}{@{}Yccc@{}}
+\toprule
+Risk factors & Smurfs & Mean risk & Above 10\%\\
+\midrule
+0 & 410 & 0.033 & 6\%\\
+1 & 491 & 0.056 & 17\%\\
+2 & 270 & 0.093 & 40\%\\
+3 & 213 & 0.152 & 70\%\\
+4 or more & 116 & 0.215 & 91\%\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{A plausible story of the rise of heart failure.} Like humans, Smurfs become vulnerable
+to heart failure when they eat too much sugar (smurfin donuts) and drink too much alcohol
+(smurfberry liquor). Consequently, these human habits push them towards excess weight, coming
+from a poor diet, and towards hypertension -- the two strongest risk factors -- which in turn
+change the heart itself, visible on the scan. Sarsaparilla, the traditional Smurf plant, is the
+one habit that protects on its own. The priorities for Doctor Smurf are therefore blood-pressure
+control, weight, and screening the Smurfs who combine several factors. Two plausible links we
+could \emph{not} test are the stress of working life -- \texttt{profession} carries no
+measurable risk in our data -- and the absence of physical activity, which was never recorded
+(although we all know that doing sports is important for a healthy life).
 
 % =====================================================================
 \section{Conclusion}\label{sec:conclusion}
@@ -439,6 +500,9 @@ be integrated with care: without cross-fitting, the image features made the mode
   promising in a single run but was not confirmed with several seeds.
 \item The high-risk tail is still under-estimated. A next step would be to tune the CNN
   directly on the residual target, which we did not do for cost reasons.
+\item Physical activity is missing from the data. In the future, Doctor Smurf could also
+  record whether a Smurf does sports or not: it is the habit we most expected to protect the
+  heart, and the only one we could not test at all.
 \end{itemize}
 
 \vspace{1ex}
